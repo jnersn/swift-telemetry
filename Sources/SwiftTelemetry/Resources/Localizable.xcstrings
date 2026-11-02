@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "telemetry.toggle.title" : {
+      "comment" : "Settings toggle that enables anonymous usage statistics.",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Share anonymous usage stats" } }
+      }
+    },
+    "telemetry.toggle.footnote" : {
+      "comment" : "Footnote under the usage stats toggle.",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Counts like 'trial day reached' or 'export used'. No personal data, identifiers or content are ever sent." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
