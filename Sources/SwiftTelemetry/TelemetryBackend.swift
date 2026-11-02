@@ -5,7 +5,8 @@ import TelemetryDeck
 /// TelemetryDeck stays inside this package, and tests can inject a fake.
 protocol TelemetryBackend: Sendable {
     /// Starts the backend. Must not use any persistent or device-derived identifier.
-    func start(appID: String)
+    /// `testMode` is set explicitly on every signal (TelemetryDeck `isTestMode`).
+    func start(appID: String, testMode: Bool)
     /// Sends one already-sanitized event.
     func send(name: String, parameters: [String: String])
     /// Stops sending and discards every queued (in-memory and on-disk) event. Safe to call when not started.
@@ -22,8 +23,10 @@ struct TelemetryDeckBackend: TelemetryBackend {
     var adjust: @Sendable (TelemetryDeck.Config) -> Void = { _ in }
 
     /// Builds the SDK configuration with all identifying and non-essential automatic signals turned off.
-    static func makeConfiguration(appID: String) -> TelemetryDeck.Config {
+    static func makeConfiguration(appID: String, testMode: Bool) -> TelemetryDeck.Config {
         let config = TelemetryDeck.Config(appID: appID)
+        // Explicit, so the SDK never infers it from DEBUG.
+        config.testMode = testMode
         // Replaces the SDK default (identifierForVendor / persisted random UUID).
         config.defaultUser = anonymousUserID
         // No automatic "Session.started" signal on every launch/foreground (event budget).
@@ -37,8 +40,8 @@ struct TelemetryDeckBackend: TelemetryBackend {
         return config
     }
 
-    func start(appID: String) {
-        let config = Self.makeConfiguration(appID: appID)
+    func start(appID: String, testMode: Bool) {
+        let config = Self.makeConfiguration(appID: appID, testMode: testMode)
         adjust(config)
         TelemetryDeck.initialize(config: config)
     }
