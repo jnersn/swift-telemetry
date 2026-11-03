@@ -9,7 +9,7 @@ Privacy-first usage analytics for Nordlate apps, built on the [TelemetryDeck Swi
 ```swift
 import SwiftTelemetry
 
-// App init: no-op in DEBUG, XCTest, SwiftUI previews and when the user opted out.
+// App init: no-op in XCTest, SwiftUI previews, when the user opted out, and in DEBUG unless test mode is requested.
 Telemetry.start(appID: "YOUR-TELEMETRYDECK-APP-ID")
 // UI tests: Telemetry.start(appID: "...", isUITest: ProcessInfo.processInfo.arguments.contains("-uiTesting"))
 
@@ -29,6 +29,22 @@ Form { Section { TelemetrySettingsRow() } }
 ```
 
 `Telemetry.isEnabled` (UserDefaults, per device, default `true`). Turning it off stops sending immediately, shuts the SDK down and deletes queued events, including the SDK's on-disk queue. Turning it on resumes.
+
+## Run contexts and test mode
+
+TelemetryDeck tags every event with `isTestMode`; the dashboard toggle shows live and test data separately. The package sets it explicitly on every signal.
+
+| Run context | Sends? | `isTestMode` |
+|---|---|---|
+| App Store build, direct-download build (no sandbox receipt) | Yes | `"false"` |
+| TestFlight (`appStoreReceiptURL` is `sandboxReceipt`) | Yes | `"true"` |
+| DEBUG build | No; yes with `-TelemetryTestMode` launch argument or `Telemetry.start(..., forceTestMode: true)` | `"true"` |
+| XCTest / UI tests / SwiftUI previews | Never, not even with the flag | n/a |
+| User turned analytics off | Never | n/a |
+
+On iOS, TestFlight is detected synchronously from the receipt name (`sandboxReceipt`). On macOS the receipt is `Contents/_MASReceipt/receipt` for App Store and TestFlight alike, so a build with a receipt is classified by an asynchronous `AppTransaction.shared` check (`environment == .sandbox`): events tracked meanwhile (up to 50) are buffered and sent once it resolves, and nothing is sent if it fails (never live). A build without a receipt (Developer ID direct download) is production immediately. During the check `Telemetry.runContext` is `.unknown`.
+
+The flag has no effect in release builds. To see test data, switch the TelemetryDeck dashboard to **Test Mode** (toggle in the app's dashboard header). `Telemetry.runContext` (`.production`, `.testFlight`, `.debug`, `.testsOrPreview`) is available for diagnostics, e.g. a hidden debug row.
 
 ## How identification is avoided
 

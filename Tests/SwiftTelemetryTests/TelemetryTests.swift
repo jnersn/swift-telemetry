@@ -7,10 +7,12 @@ final class FakeBackend: TelemetryBackend, @unchecked Sendable {
     private var _started: [String] = []
     private var _sent: [(String, [String: String])] = []
     private var _stops = 0
+    private var _modes: [Bool] = []
+    var modes: [Bool] { lock.withLock { _modes } }
     var started: [String] { lock.withLock { _started } }
     var sent: [(name: String, parameters: [String: String])] { lock.withLock { _sent } }
     var stops: Int { lock.withLock { _stops } }
-    func start(appID: String) { lock.withLock { _started.append(appID) } }
+    func start(appID: String, testMode: Bool) { lock.withLock { _started.append(appID); _modes.append(testMode) } }
     func send(name: String, parameters: [String: String]) { lock.withLock { _sent.append((name, parameters)) } }
     func stop() { lock.withLock { _stops += 1 } }
 }
@@ -57,9 +59,184 @@ final class TelemetryTests: XCTestCase {
         XCTAssertTrue(backend.sent.isEmpty)
     }
 
+    // MARK: Run context table
+
+    private func env(debug: Bool = false, tests: Bool = false, preview: Bool = false,
+                     testFlight: Bool = false, flag: Bool = false,
+                     receipt: TelemetryReceiptKind? = nil,
+                     sandbox: Bool? = nil) -> TelemetryEnvironment {
+        TelemetryEnvironment(isDebugBuild: debug, isRunningTests: tests, isPreview: preview,
+                             receipt: receipt ?? (testFlight ? .testFlight : .production),
+                             sandboxCheck: { sandbox },
+                             hasTestModeLaunchArgument: flag)
+    }
+
+    private func started(_ e: TelemetryEnvironment, force: Bool = false, uiTest: Bool = false) -> FakeBackend {
+        let (core, backend) = makeCore(e)
+        core.start(appID: "app", isUITest: uiTest, forceTestMode: force)
+        core.track(TestEvent(name: "purchaseCompleted"))
+        return backend
+    }
+
+    func testAppStoreAndDirectDownloadSendLive() {
+        let backend = started(env())
+        XCTAssertEqual(backend.modes, [false])
+        XCTAssertEqual(backend.sent.count, 1)
+    }
+
+    func testTestFlightSendsTestMode() {
+        let backend = started(env(testFlight: true))
+        XCTAssertEqual(backend.modes, [true])
+        XCTAssertEqual(backend.sent.count, 1)
+    }
+
+    func testDebugWithoutFlagSendsNothing() {
+        let backend = started(env(debug: true))
+        XCTAssertTrue(backend.started.isEmpty)
+        XCTAssertTrue(backend.sent.isEmpty)
+    }
+
+    func testDebugWithLaunchArgumentOrForceSendsTestMode() {
+        for backend in [started(env(debug: true, flag: true)), started(env(debug: true), force: true)] {
+            XCTAssertEqual(backend.modes, [true])
+            XCTAssertEqual(backend.sent.count, 1)
+        }
+    }
+
+    func testTestsPreviewsAndUITestsNeverSendEvenWithFlag() {
+        for backend in [
+            started(env(tests: true, flag: true), force: true),
+            started(env(preview: true, flag: true), force: true),
+            started(env(flag: true), force: true, uiTest: true),
+        ] {
+            XCTAssertTrue(backend.started.isEmpty)
+            XCTAssertTrue(backend.sent.isEmpty)
+        }
+    }
+
+    func testTurnedOffSendsNothingInTestFlightOrDebugWithFlag() {
+        defaults.set(false, forKey: TelemetryCore.enabledKey)
+        for e in [env(testFlight: true), env(debug: true, flag: true)] {
+            let backend = started(e)
+            XCTAssertTrue(backend.started.isEmpty)
+            XCTAssertTrue(backend.sent.isEmpty)
+        }
+    }
+
+    // MARK: Receipt classification
+
+    func testReceiptClassification() {
+        let ios = "file:///var/mobile/Containers/Data/Application/X/StoreKit/"
+        let mac = "file:///Applications/Taltio.app/Contents/_MASReceipt/"
+        func kind(_ url: String?, exists: Bool, mac isMac: Bool) -> TelemetryReceiptKind {
+            TelemetryReceiptKind.classify(url.flatMap(URL.init(string:)), receiptExists: exists, isMacOS: isMac)
+        }
+        XCTAssertEqual(kind(nil, exists: false, mac: false), .production)
+        XCTAssertEqual(kind(ios + "sandboxReceipt", exists: true, mac: false), .testFlight)
+        XCTAssertEqual(kind(ios + "receipt", exists: true, mac: false), .production)
+        XCTAssertEqual(kind(mac + "receipt", exists: true, mac: true), .needsStoreCheck)
+        XCTAssertEqual(kind(mac + "receipt", exists: false, mac: true), .production)  // Developer ID
+    }
+
+    // MARK: macOS store check
+
+    private func verified(sandbox: Bool?, enabled: Bool = true) async -> (TelemetryCore, FakeBackend) {
+        defaults.set(enabled, forKey: TelemetryCore.enabledKey)
+        let (core, backend) = makeCore(env(receipt: .needsStoreCheck, sandbox: sandbox))
+        core.start(appID: "app", isUITest: false)
+        await core.verificationTask?.value
+        core.track(TestEvent(name: "purchaseCompleted"))
+        return (core, backend)
+    }
+
+    func testMacSandboxReceiptSendsTestMode() async {
+        let (core, backend) = await verified(sandbox: true)
+        XCTAssertEqual(backend.modes, [true])
+        XCTAssertEqual(backend.sent.count, 1)
+        XCTAssertEqual(core.runContext, .testFlight)
+    }
+
+    func testMacProductionReceiptSendsLive() async {
+        let (core, backend) = await verified(sandbox: false)
+        XCTAssertEqual(backend.modes, [false])
+        XCTAssertEqual(core.runContext, .production)
+    }
+
+    func testMacFailedStoreCheckSendsNothing() async {
+        let (core, backend) = await verified(sandbox: nil)
+        XCTAssertTrue(backend.started.isEmpty)
+        XCTAssertTrue(backend.sent.isEmpty)
+        XCTAssertEqual(core.runContext, .unknown)
+        core.isEnabled = false
+        core.isEnabled = true
+        XCTAssertTrue(backend.started.isEmpty)
+    }
+
+    private func gatedCore(sandbox: Bool?) -> (TelemetryCore, FakeBackend, @Sendable () -> Void) {
+        let gate = AsyncStream<Void>.makeStream()
+        var e = env(receipt: .needsStoreCheck)
+        e.sandboxCheck = { for await _ in gate.stream { break }; return sandbox }
+        let (core, backend) = makeCore(e)
+        return (core, backend, { gate.continuation.yield() })
+    }
+
+    func testMacEventsTrackedBeforeCheckAreFlushed() async {
+        let (core, backend, release) = gatedCore(sandbox: true)
+        core.start(appID: "app", isUITest: false)
+        core.track(TestEvent(name: "firstLaunchSeen"))
+        XCTAssertTrue(backend.sent.isEmpty)
+        release()
+        await core.verificationTask?.value
+        XCTAssertEqual(backend.sent.map(\.name), ["firstLaunchSeen"])
+        XCTAssertEqual(backend.modes, [true])
+    }
+
+    func testMacBufferedEventsDroppedOnFailedCheckOrOptOut() async {
+        let (core, backend, release) = gatedCore(sandbox: nil)
+        core.start(appID: "app", isUITest: false)
+        core.track(TestEvent(name: "firstLaunchSeen"))
+        release()
+        await core.verificationTask?.value
+        XCTAssertTrue(backend.sent.isEmpty)
+
+        let (core2, backend2, release2) = gatedCore(sandbox: false)
+        core2.start(appID: "app", isUITest: false)
+        core2.track(TestEvent(name: "firstLaunchSeen"))
+        core2.isEnabled = false
+        release2()
+        await core2.verificationTask?.value
+        XCTAssertTrue(backend2.sent.isEmpty)
+        XCTAssertTrue(backend2.started.isEmpty)
+    }
+
+    func testMacOptInAfterDisabledStartBeginsSending() async {
+        defaults.set(false, forKey: TelemetryCore.enabledKey)
+        let (core, backend) = makeCore(env(receipt: .needsStoreCheck, sandbox: false))
+        core.start(appID: "app", isUITest: false)
+        await core.verificationTask?.value
+        XCTAssertTrue(backend.started.isEmpty)
+        core.isEnabled = true
+        core.track(TestEvent(name: "purchaseCompleted"))
+        XCTAssertEqual(backend.modes, [false])
+        XCTAssertEqual(backend.sent.count, 1)
+    }
+
+    func testMacStoreCheckNotStartedWhenDisabled() async {
+        let (_, backend) = await verified(sandbox: true, enabled: false)
+        XCTAssertTrue(backend.started.isEmpty)
+        XCTAssertTrue(backend.sent.isEmpty)
+    }
+
+    func testRunContextClassification() {
+        XCTAssertEqual(env().runContext, .production)
+        XCTAssertEqual(env(testFlight: true).runContext, .testFlight)
+        XCTAssertEqual(env(debug: true).runContext, .debug)
+        XCTAssertEqual(env(tests: true, testFlight: true).runContext, .testsOrPreview)
+    }
+
     func testCurrentEnvironmentUnderXCTestDoesNotAllowSending() {
         XCTAssertTrue(TelemetryEnvironment.current.isRunningTests)
-        XCTAssertFalse(TelemetryEnvironment.current.allowsSending)
+        XCTAssertEqual(TelemetryEnvironment.current.runContext, .testsOrPreview)
     }
 
     func testDisabledNeverCallsBackendForSending() {

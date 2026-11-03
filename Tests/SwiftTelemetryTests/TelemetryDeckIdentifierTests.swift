@@ -37,14 +37,19 @@ final class CapturingURLProtocol: URLProtocol, @unchecked Sendable {
 
 final class TelemetryDeckIdentifierTests: XCTestCase {
     func testConfigurationReplacesDefaultUserAndDisablesAutomaticSignals() {
-        let config = TelemetryDeckBackend.makeConfiguration(appID: "app")
+        let config = TelemetryDeckBackend.makeConfiguration(appID: "app", testMode: true)
         XCTAssertEqual(config.defaultUser, TelemetryDeckBackend.anonymousUserID)
         XCTAssertFalse(config.sendNewSessionBeganSignal)
         XCTAssertFalse(config.sessionStatsEnabled)
     }
 
+    func testConfigurationSetsTestModeExplicitly() {
+        XCTAssertTrue(TelemetryDeckBackend.makeConfiguration(appID: "app", testMode: true).testMode)
+        XCTAssertFalse(TelemetryDeckBackend.makeConfiguration(appID: "app", testMode: false).testMode)
+    }
+
     func testRedactorOverwritesAllUsageHistoryKeys() {
-        let config = TelemetryDeckBackend.makeConfiguration(appID: "app")
+        let config = TelemetryDeckBackend.makeConfiguration(appID: "app", testMode: true)
         XCTAssertEqual(config.metadataEnrichers.count, 1)
         let values = config.metadataEnrichers[0].enrich(signalType: "x", for: nil, floatValue: nil)
         XCTAssertEqual(Set(values.keys), Set(UsageHistoryRedactor.keys))
@@ -69,9 +74,8 @@ final class TelemetryDeckIdentifierTests: XCTestCase {
             config.transmitInterval = 0.2
             config.logHandler = nil
             config.swiftUIPreviewMode = false
-            config.testMode = true
         }
-        backend.start(appID: "00000000-0000-0000-0000-000000000000")
+        backend.start(appID: "00000000-0000-0000-0000-000000000000", testMode: true)
         backend.send(name: "purchaseCompleted", parameters: ["plan": "yearly"])
         await fulfillment(of: [sent], timeout: 10)
         // The SDK starts a session 0.5 s after init; let that finish before terminating.
@@ -93,6 +97,7 @@ final class TelemetryDeckIdentifierTests: XCTestCase {
             let user = try XCTUnwrap(signal["clientUser"] as? String)
             XCTAssertEqual(user, expected)
             XCTAssertNotEqual(signal["type"] as? String, "TelemetryDeck.Session.started")
+            XCTAssertEqual(signal["isTestMode"] as? String, "true")
             let payload = signal["payload"] as? [String: Any] ?? [:]
             // Stored usage history is redacted whatever the SDK's SessionManager recorded.
             for key in UsageHistoryRedactor.keys {
