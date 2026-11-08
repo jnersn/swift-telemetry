@@ -1,4 +1,5 @@
 import Foundation
+import StoreKit
 
 /// Testable core behind the ``Telemetry`` facade.
 final class TelemetryCore: @unchecked Sendable {
@@ -18,6 +19,11 @@ final class TelemetryCore: @unchecked Sendable {
     /// The pending macOS store check, if any (exposed for tests).
     private(set) var verificationTask: Task<Void, Never>?
     private var backendRunning = false
+    private var storeEnvironment: TelemetryStoreEnvironment = .unknown
+    private var distribution: TelemetryDistribution = .appStore
+    /// The pending `AppTransaction` refinement of `storeEnvironment`, if any (exposed for tests).
+    private(set) var storeEnvironmentTask: Task<Void, Never>?
+    static let storeEnvironmentKey = "Nordlate.storeEnvironment"
     /// Events tracked while the macOS store check is pending; flushed on success, dropped otherwise.
     private var pendingEvents: [(name: String, parameters: [String: String])] = []
     private var verificationPending = false
@@ -50,10 +56,17 @@ final class TelemetryCore: @unchecked Sendable {
         return resolvedContext ?? environment.runContext
     }
 
-    func start(appID: String, isUITest: Bool, forceTestMode: Bool = false) {
+    var currentStoreEnvironment: TelemetryStoreEnvironment {
+        lock.lock(); defer { lock.unlock() }
+        return storeEnvironment
+    }
+
+    func start(appID: String, isUITest: Bool, forceTestMode: Bool = false, distribution: TelemetryDistribution = .appStore) {
         lock.lock(); defer { lock.unlock() }
         guard !isUITest else { return }
         self.appID = appID
+        self.distribution = distribution
+        storeEnvironment = environment.fastStoreEnvironment(distribution: distribution)
         if environment.runContext == .unknown {
             // The check sends nothing, so it runs even when disabled: a later opt-in needs the context.
             if !isEnabledLocked { backend.stop() }
@@ -68,6 +81,7 @@ final class TelemetryCore: @unchecked Sendable {
         guard let testMode = environment.testMode(forceTestMode: forceTestMode) else { return }
         self.testMode = testMode
         contextResolved = true
+        refineStoreEnvironmentLocked()
         if isEnabledLocked {
             startBackendIfPossible()
         } else {
@@ -76,17 +90,34 @@ final class TelemetryCore: @unchecked Sendable {
         }
     }
 
+    /// Replaces the fast guess with `AppTransaction.shared.environment` once it resolves. Never blocks start.
+    /// Skipped for direct downloads and Xcode runs, where the fast value is already definitive.
+    private func refineStoreEnvironmentLocked() {
+        guard distribution == .appStore, storeEnvironment != .xcode else { return }
+        let check = environment.appTransactionEnvironment
+        storeEnvironmentTask = Task { [self] in
+            guard let resolved = await check(), resolved != .unknown else { return }
+            applyResolved(resolved)
+        }
+    }
+
+    private func applyResolved(_ resolved: TelemetryStoreEnvironment) {
+        lock.lock(); defer { lock.unlock() }
+        storeEnvironment = resolved
+    }
+
     private func finishVerification(sandbox: Bool?) {
         lock.lock(); defer { lock.unlock() }
         // Unknown (check failed): send nothing, never live.
         verificationPending = false
         guard let sandbox else { pendingEvents = []; return }
         resolvedContext = sandbox ? .testFlight : .production
+        if distribution == .appStore { storeEnvironment = sandbox ? .sandbox : .production }
         testMode = sandbox
         contextResolved = true
         if isEnabledLocked {
             startBackendIfPossible()
-            for event in pendingEvents { backend.send(name: event.name, parameters: event.parameters) }
+            for event in pendingEvents { send(event) }
         }
         pendingEvents = []
     }
@@ -100,7 +131,14 @@ final class TelemetryCore: @unchecked Sendable {
             if pendingEvents.count < Self.maxPendingEvents { pendingEvents.append(clean) }
             return
         }
-        backend.send(name: clean.name, parameters: clean.parameters)
+        send(clean)
+    }
+
+    /// Tags the signal with the store environment. Caller holds the lock.
+    private func send(_ event: (name: String, parameters: [String: String])) {
+        var parameters = event.parameters
+        parameters[Self.storeEnvironmentKey] = storeEnvironment.rawValue
+        backend.send(name: event.name, parameters: parameters)
     }
 
     private var isEnabledLocked: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
@@ -125,8 +163,25 @@ public enum Telemetry {
     /// No persistent identifier is ever sent.
     /// - Parameter isUITest: Pass `true` when the app is launched by UI tests (e.g. from a launch argument).
     /// - Parameter forceTestMode: Lets a DEBUG build send test-mode events. Ignored in release builds.
-    public static func start(appID: String, isUITest: Bool = false, forceTestMode: Bool = false) {
-        core.start(appID: appID, isUITest: isUITest, forceTestMode: forceTestMode)
+    /// - Parameter distribution: `.direct` for Developer ID / direct-download builds, so signals carry
+    ///   `Nordlate.storeEnvironment` = `direct`. Defaults to `.appStore`.
+    ///
+    /// Every signal carries `Nordlate.storeEnvironment` (`production`, `sandbox`, `xcode`, `direct`,
+    /// `unknown`). It starts from the receipt check and is refined asynchronously from
+    /// `AppTransaction.shared.environment`; start never waits for it.
+    public static func start(appID: String, isUITest: Bool = false, forceTestMode: Bool = false,
+                             distribution: TelemetryDistribution = .appStore) {
+        core.start(appID: appID, isUITest: isUITest, forceTestMode: forceTestMode, distribution: distribution)
+    }
+
+    /// The store environment currently attached to signals, for diagnostics.
+    public static var storeEnvironment: TelemetryStoreEnvironment { core.currentStoreEnvironment }
+
+    /// The environment of a single purchase. Authoritative for that purchase even if `AppTransaction`
+    /// had not resolved at launch. Add it to purchase events, e.g.
+    /// `"transactionEnvironment": .label(Telemetry.transactionEnvironment(of: transaction).rawValue)`.
+    public static func transactionEnvironment(of transaction: Transaction) -> TelemetryStoreEnvironment {
+        TelemetryStoreEnvironment(transaction.environment)
     }
 
     /// How this process was classified at start, for diagnostics (e.g. a hidden debug row).
