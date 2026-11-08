@@ -46,6 +46,18 @@ On iOS, TestFlight is detected synchronously from the receipt name (`sandboxRece
 
 The flag has no effect in release builds. To see test data, switch the TelemetryDeck dashboard to **Test Mode** (toggle in the app's dashboard header). `Telemetry.runContext` (`.production`, `.testFlight`, `.debug`, `.testsOrPreview`) is available for diagnostics, e.g. a hidden debug row.
 
+## Store environment
+
+Every signal carries `Nordlate.storeEnvironment`: `production`, `sandbox` (TestFlight, App Review), `xcode`, `direct` or `unknown`. It starts from the receipt check (TestFlight → `sandbox`, release → `production`, DEBUG → `xcode`) and is refined asynchronously from `AppTransaction.shared.environment`. `start` never waits for it, so the first signals may carry the fast value. On macOS, builds with a receipt use the existing store check (`sandbox` / `production`; `unknown` until it resolves, and those signals are buffered). `Telemetry.storeEnvironment` shows the current value.
+
+Direct-download (Developer ID) builds pass `Telemetry.start(appID: "...", distribution: .direct)` and report `direct`; the default is `.appStore`. Test mode is unchanged.
+
+For purchases, `Telemetry.transactionEnvironment(of: transaction)` returns the environment of that single `Transaction`. It is authoritative for the purchase even if `AppTransaction` had not resolved at launch. Add it to the event:
+
+```swift
+"transactionEnvironment": .label(Telemetry.transactionEnvironment(of: transaction).rawValue)
+```
+
 ## How identification is avoided
 
 - `defaultUser` is replaced with the constant `"anonymous"` (the SDK default is the `identifierForVendor` or a persisted random UUID). The SDK hashes it, so every device looks like the same single user. **Distinct-user counts in TelemetryDeck are therefore meaningless**; design questions around event counts.

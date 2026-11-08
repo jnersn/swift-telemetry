@@ -227,6 +227,93 @@ final class TelemetryTests: XCTestCase {
         XCTAssertTrue(backend.sent.isEmpty)
     }
 
+    // MARK: Store environment
+
+    private let envKey = TelemetryCore.storeEnvironmentKey
+
+    private func storeEnv(_ e: TelemetryEnvironment, distribution: TelemetryDistribution = .appStore,
+                          force: Bool = false) async -> (TelemetryCore, FakeBackend) {
+        let (core, backend) = makeCore(e)
+        core.start(appID: "app", isUITest: false, forceTestMode: force, distribution: distribution)
+        await core.verificationTask?.value
+        await core.storeEnvironmentTask?.value
+        core.track(TestEvent(name: "purchaseCompleted", properties: ["plan": .label("yearly")]))
+        return (core, backend)
+    }
+
+    func testFastPathTagsEverySignal() async {
+        var e = env()
+        let (_, prod) = await storeEnv(e)
+        XCTAssertEqual(prod.sent.first?.parameters[envKey], "production")
+        XCTAssertEqual(prod.sent.first?.parameters["plan"], "yearly")
+        e = env(testFlight: true)
+        let (_, sandbox) = await storeEnv(e)
+        XCTAssertEqual(sandbox.sent.first?.parameters[envKey], "sandbox")
+        let (_, xcode) = await storeEnv(env(debug: true, flag: true))
+        XCTAssertEqual(xcode.sent.first?.parameters[envKey], "xcode")
+    }
+
+    func testDirectDistributionReportsDirect() async {
+        var e = env()
+        e.appTransactionEnvironment = { .production }  // ignored for direct builds
+        let (core, backend) = await storeEnv(e, distribution: .direct)
+        XCTAssertEqual(backend.sent.first?.parameters[envKey], "direct")
+        XCTAssertEqual(core.currentStoreEnvironment, .direct)
+        XCTAssertNil(core.storeEnvironmentTask)
+    }
+
+    func testAppTransactionRefinesTheFastPathWithoutBlockingStart() async {
+        let gate = AsyncStream<Void>.makeStream()
+        var e = env()
+        e.appTransactionEnvironment = { for await _ in gate.stream { break }; return .sandbox }
+        let (core, backend) = makeCore(e)
+        core.start(appID: "app", isUITest: false)
+        core.track(TestEvent(name: "firstLaunchSeen"))  // sent immediately with the fast value
+        XCTAssertEqual(backend.sent.first?.parameters[envKey], "production")
+        gate.continuation.yield()
+        await core.storeEnvironmentTask?.value
+        core.track(TestEvent(name: "purchaseCompleted"))
+        XCTAssertEqual(backend.sent.last?.parameters[envKey], "sandbox")
+    }
+
+    func testUnresolvedAppTransactionKeepsFastValue() async {
+        var e = env(testFlight: true)
+        e.appTransactionEnvironment = { nil }
+        let (core, backend) = await storeEnv(e)
+        XCTAssertEqual(backend.sent.first?.parameters[envKey], "sandbox")
+        XCTAssertEqual(core.currentStoreEnvironment, .sandbox)
+    }
+
+    func testMacStoreCheckSetsEnvironmentAndTagsBufferedEvents() async {
+        let (core, backend, release) = gatedCore(sandbox: true)
+        core.start(appID: "app", isUITest: false)
+        core.track(TestEvent(name: "firstLaunchSeen"))
+        release()
+        await core.verificationTask?.value
+        XCTAssertEqual(backend.sent.first?.parameters[envKey], "sandbox")
+        let (_, live) = await verified(sandbox: false)
+        XCTAssertEqual(live.sent.first?.parameters[envKey], "production")
+    }
+
+    func testStoreEnvironmentIsUnknownUntilMacCheckResolves() {
+        let (core, _, _) = gatedCore(sandbox: true)
+        core.start(appID: "app", isUITest: false)
+        XCTAssertEqual(core.currentStoreEnvironment, .unknown)
+    }
+
+    func testStoreEnvironmentRawValues() {
+        XCTAssertEqual(TelemetryStoreEnvironment(.production), .production)
+        XCTAssertEqual(TelemetryStoreEnvironment(.sandbox), .sandbox)
+        XCTAssertEqual(TelemetryStoreEnvironment(.xcode), .xcode)
+        XCTAssertEqual(
+            [TelemetryStoreEnvironment.production, .sandbox, .xcode, .direct, .unknown].map(\.rawValue),
+            ["production", "sandbox", "xcode", "direct", "unknown"])
+        // Label values must pass the sanitizer so apps can attach them to purchase events.
+        let clean = TelemetryEventSanitizer.sanitize(
+            name: "purchaseCompleted", properties: ["transactionEnvironment": .label(TelemetryStoreEnvironment.sandbox.rawValue)])
+        XCTAssertEqual(clean?.parameters["transactionEnvironment"], "sandbox")
+    }
+
     func testRunContextClassification() {
         XCTAssertEqual(env().runContext, .production)
         XCTAssertEqual(env(testFlight: true).runContext, .testFlight)
@@ -257,7 +344,7 @@ final class TelemetryTests: XCTestCase {
         core.track(TestEvent(name: "purchaseCompleted", properties: ["plan": .label("yearly")]))
         XCTAssertEqual(backend.started, ["app"])
         XCTAssertEqual(backend.sent.map(\.name), ["purchaseCompleted"])
-        XCTAssertEqual(backend.sent.first?.parameters, ["plan": "yearly"])
+        XCTAssertEqual(backend.sent.first?.parameters, ["plan": "yearly", "Nordlate.storeEnvironment": "production"])
     }
 
     // MARK: Toggle

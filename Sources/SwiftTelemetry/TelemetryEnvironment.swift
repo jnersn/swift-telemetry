@@ -16,6 +16,38 @@ public enum TelemetryRunContext: String, Sendable, Equatable {
     case testsOrPreview
 }
 
+/// Where a build or a purchase comes from. Sent as `Nordlate.storeEnvironment` on every signal.
+/// Apps can use `rawValue` of ``Telemetry/transactionEnvironment(of:)`` as a `.label` on purchase events.
+public enum TelemetryStoreEnvironment: String, Sendable, Equatable {
+    /// Real App Store install.
+    case production
+    /// TestFlight, App Review or other sandbox receipt.
+    case sandbox
+    /// Run from Xcode (DEBUG builds, or StoreKit testing).
+    case xcode
+    /// Direct-download build declared with `Telemetry.Distribution.direct`.
+    case direct
+    /// Not (yet) known.
+    case unknown
+
+    init(_ environment: AppStore.Environment) {
+        switch environment {
+        case .production: self = .production
+        case .sandbox: self = .sandbox
+        case .xcode: self = .xcode
+        default: self = .unknown
+        }
+    }
+}
+
+/// How the app is distributed. Passed to ``Telemetry/start(appID:isUITest:forceTestMode:distribution:)``.
+public enum TelemetryDistribution: Sendable, Equatable {
+    /// Mac App Store, iOS App Store or TestFlight (default).
+    case appStore
+    /// Developer ID / direct download: the store environment is `direct`.
+    case direct
+}
+
 /// What the App Store receipt URL says about the build.
 enum TelemetryReceiptKind: Sendable, Equatable {
     case production
@@ -53,6 +85,8 @@ struct TelemetryEnvironment: Sendable {
     var receipt: TelemetryReceiptKind = .production
     /// Resolves `receipt == .needsStoreCheck`: `true` sandbox (TestFlight), `false` not, `nil` unknown.
     var sandboxCheck: @Sendable () async -> Bool? = TelemetryEnvironment.appTransactionIsSandbox
+    /// Reads `AppTransaction.shared.environment`; `nil` when unavailable. Never awaited by `start`.
+    var appTransactionEnvironment: @Sendable () async -> TelemetryStoreEnvironment? = { nil }
     /// The `-TelemetryTestMode` launch argument is present.
     var hasTestModeLaunchArgument: Bool = false
 
@@ -63,6 +97,24 @@ struct TelemetryEnvironment: Sendable {
         case .production: return .production
         case .testFlight: return .testFlight
         case .needsStoreCheck: return .unknown
+        }
+    }
+
+    static func appTransactionStoreEnvironment() async -> TelemetryStoreEnvironment? {
+        guard let result = try? await AppTransaction.shared else { return nil }
+        switch result {
+        case .verified(let transaction), .unverified(let transaction, _):
+            return TelemetryStoreEnvironment(transaction.environment)
+        }
+    }
+
+    /// Synchronous best guess of the store environment, before `AppTransaction` resolves.
+    func fastStoreEnvironment(distribution: TelemetryDistribution) -> TelemetryStoreEnvironment {
+        switch runContext {
+        case .debug, .testsOrPreview: return .xcode
+        case .unknown: return .unknown
+        case .testFlight: return distribution == .direct ? .direct : .sandbox
+        case .production: return distribution == .direct ? .direct : .production
         }
     }
 
@@ -101,6 +153,7 @@ struct TelemetryEnvironment: Sendable {
                 || NSClassFromString("XCTestCase") != nil,
             isPreview: env["XCODE_RUNNING_FOR_PREVIEWS"] == "1",
             receipt: .current,
+            appTransactionEnvironment: appTransactionStoreEnvironment,
             hasTestModeLaunchArgument: info.arguments.contains(testModeLaunchArgument)
         )
     }
