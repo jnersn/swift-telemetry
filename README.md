@@ -1,6 +1,6 @@
 # swift-telemetry
 
-Privacy-first usage analytics for Swift apps (iOS 17+ and macOS 15+), built on the [TelemetryDeck Swift SDK](https://github.com/TelemetryDeck/SwiftSDK) (pinned to exactly `2.14.2`; the SDK supports iOS 12+/macOS 10.13+, so the package minimums are iOS 17 / macOS 15). The backend sits behind an internal protocol, so a later switch stays inside this package.
+Privacy-first usage analytics for Swift apps (iOS 17+ and macOS 15+), built on the [TelemetryDeck Swift SDK](https://github.com/TelemetryDeck/SwiftSDK) (pinned to `exact: "2.14.2"` so SDK updates cannot silently change identifier or retention defaults before the privacy tests verify them; the package minimums are iOS 17 / macOS 15). The backend sits behind an internal protocol, so a later switch stays inside this package.
 
 **Model:** on by default, opt-out toggle in each app's Settings, no consent prompt. This is defensible because nothing identifying is sent: no persistent device or user identifier, no cookies, no content, only counts and grouped values.
 
@@ -69,9 +69,9 @@ For purchases, `Telemetry.transactionEnvironment(of: transaction)` returns the e
 
 **Event names:** `lowerCamelCase`, verb at the end: `trialDayStarted`, `purchaseCompleted`, `exportUsed`. Names and property keys must match `[a-z][A-Za-z0-9]*`, max 40 characters, and must not be one of TelemetryDeck's reserved names (`type`, `platform`, `locale`, `appVersion`, ...), or the event/property is dropped.
 
-**What may be sent:** only `.label` (short code-like token: letters, digits, `_ - . + –`, no spaces, max 40 chars), `.flag` (bool) and `.range` (only `bucket` output such as `11–50`, `200+`, `0`). Never content: prompts, file names, track names, laps, setups, text a user typed, IDs. Invalid properties are silently stripped; max 20 per event.
+**What may be sent:** only `.label` (short code-like token: letters, digits, `_ - . + –`, no spaces, max 40 chars), `.flag` (bool) and `.range` (only `bucket` output such as `11–50`, `200+`, `0`). Never content: prompts, file names, document titles, text a user typed, or IDs. Invalid properties are silently stripped; max 20 per event.
 
-**Event budget:** all apps and websites share one account (50k events/month free, 750k on the €9 plan). Send only meaningful events (trial day reached, purchase, feature used for the first time). Never screen views or every click. Prefer one event with a bucketed property over many events. Do not send events in loops or on timers.
+**Event budget:** send only meaningful events (trial day reached, purchase, feature used for the first time). Never screen views or every click. Prefer one event with a bucketed property over many events. Do not send events in loops or on timers.
 
 ## App Store privacy label (per app)
 
