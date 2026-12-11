@@ -23,7 +23,8 @@ final class TelemetryCore: @unchecked Sendable {
     private var distribution: TelemetryDistribution = .appStore
     /// The pending `AppTransaction` refinement of `storeEnvironment`, if any (exposed for tests).
     private(set) var storeEnvironmentTask: Task<Void, Never>?
-    static let storeEnvironmentKey = "Nordlate.storeEnvironment"
+    static let defaultStoreEnvironmentKey = "SwiftTelemetry.storeEnvironment"
+    private var storeEnvironmentKey = TelemetryCore.defaultStoreEnvironmentKey
     /// Events tracked while the macOS store check is pending; flushed on success, dropped otherwise.
     private var pendingEvents: [(name: String, parameters: [String: String])] = []
     private var verificationPending = false
@@ -61,11 +62,13 @@ final class TelemetryCore: @unchecked Sendable {
         return storeEnvironment
     }
 
-    func start(appID: String, isUITest: Bool, forceTestMode: Bool = false, distribution: TelemetryDistribution = .appStore) {
+    func start(appID: String, isUITest: Bool, forceTestMode: Bool = false, distribution: TelemetryDistribution = .appStore,
+               storeEnvironmentKey: String = TelemetryCore.defaultStoreEnvironmentKey) {
         lock.lock(); defer { lock.unlock() }
         guard !isUITest else { return }
         self.appID = appID
         self.distribution = distribution
+        self.storeEnvironmentKey = storeEnvironmentKey.isEmpty ? Self.defaultStoreEnvironmentKey : storeEnvironmentKey
         storeEnvironment = environment.fastStoreEnvironment(distribution: distribution)
         if environment.runContext == .unknown {
             // The check sends nothing, so it runs even when disabled: a later opt-in needs the context.
@@ -137,7 +140,7 @@ final class TelemetryCore: @unchecked Sendable {
     /// Tags the signal with the store environment. Caller holds the lock.
     private func send(_ event: (name: String, parameters: [String: String])) {
         var parameters = event.parameters
-        parameters[Self.storeEnvironmentKey] = storeEnvironment.rawValue
+        parameters[storeEnvironmentKey] = storeEnvironment.rawValue
         backend.send(name: event.name, parameters: parameters)
     }
 
@@ -154,6 +157,9 @@ final class TelemetryCore: @unchecked Sendable {
 public enum Telemetry {
     private static let core = TelemetryCore(backend: TelemetryDeckBackend(), environment: .current)
 
+    /// Default parameter key used to attach the store environment to every signal.
+    public static let defaultStoreEnvironmentKey = TelemetryCore.defaultStoreEnvironmentKey
+
     /// Starts analytics for the given TelemetryDeck app ID.
     ///
     /// App Store and direct-download builds send live events. TestFlight builds send TelemetryDeck
@@ -164,14 +170,18 @@ public enum Telemetry {
     /// - Parameter isUITest: Pass `true` when the app is launched by UI tests (e.g. from a launch argument).
     /// - Parameter forceTestMode: Lets a DEBUG build send test-mode events. Ignored in release builds.
     /// - Parameter distribution: `.direct` for Developer ID / direct-download builds, so signals carry
-    ///   `Nordlate.storeEnvironment` = `direct`. Defaults to `.appStore`.
+    ///   `storeEnvironmentKey` = `direct`. Defaults to `.appStore`.
+    /// - Parameter storeEnvironmentKey: Parameter name for the attached store environment.
+    ///   Defaults to ``defaultStoreEnvironmentKey`` (`"SwiftTelemetry.storeEnvironment"`).
     ///
-    /// Every signal carries `Nordlate.storeEnvironment` (`production`, `sandbox`, `xcode`, `direct`,
+    /// Every signal carries the store environment (`production`, `sandbox`, `xcode`, `direct`,
     /// `unknown`). It starts from the receipt check and is refined asynchronously from
     /// `AppTransaction.shared.environment`; start never waits for it.
     public static func start(appID: String, isUITest: Bool = false, forceTestMode: Bool = false,
-                             distribution: TelemetryDistribution = .appStore) {
-        core.start(appID: appID, isUITest: isUITest, forceTestMode: forceTestMode, distribution: distribution)
+                             distribution: TelemetryDistribution = .appStore,
+                             storeEnvironmentKey: String = defaultStoreEnvironmentKey) {
+        core.start(appID: appID, isUITest: isUITest, forceTestMode: forceTestMode,
+                   distribution: distribution, storeEnvironmentKey: storeEnvironmentKey)
     }
 
     /// The store environment currently attached to signals, for diagnostics.
