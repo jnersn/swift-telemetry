@@ -1,6 +1,6 @@
 # swift-telemetry
 
-Privacy-first usage analytics for Nordlate apps, built on the [TelemetryDeck Swift SDK](https://github.com/TelemetryDeck/SwiftSDK) (pinned to exactly `2.14.2`; the SDK supports iOS 12+/macOS 10.13+, so the package minimums are iOS 17 / macOS 15). The backend sits behind an internal protocol, so a later switch stays inside this package.
+Privacy-first usage analytics for Swift apps (iOS 17+ and macOS 15+), built on the [TelemetryDeck Swift SDK](https://github.com/TelemetryDeck/SwiftSDK) (pinned to exactly `2.14.2`; the SDK supports iOS 12+/macOS 10.13+, so the package minimums are iOS 17 / macOS 15). The backend sits behind an internal protocol, so a later switch stays inside this package.
 
 **Model:** on by default, opt-out toggle in each app's Settings, no consent prompt. This is defensible because nothing identifying is sent: no persistent device or user identifier, no cookies, no content, only counts and grouped values.
 
@@ -48,7 +48,7 @@ The flag has no effect in release builds. To see test data, switch the Telemetry
 
 ## Store environment
 
-Every signal carries `Nordlate.storeEnvironment`: `production`, `sandbox` (TestFlight, App Review), `xcode`, `direct` or `unknown`. It starts from the receipt check (TestFlight → `sandbox`, release → `production`, DEBUG → `xcode`) and is refined asynchronously from `AppTransaction.shared.environment`. `start` never waits for it, so the first signals may carry the fast value. On macOS, builds with a receipt use the existing store check (`sandbox` / `production`; `unknown` until it resolves, and those signals are buffered). `Telemetry.storeEnvironment` shows the current value.
+Every signal carries `SwiftTelemetry.storeEnvironment` (customizable via `Telemetry.start(..., storeEnvironmentKey:)`): `production`, `sandbox` (TestFlight, App Review), `xcode`, `direct` or `unknown`. It starts from the receipt check (TestFlight → `sandbox`, release → `production`, DEBUG → `xcode`) and is refined asynchronously from `AppTransaction.shared.environment`. `start` never waits for it, so the first signals may carry the fast value. On macOS, builds with a receipt use the existing store check (`sandbox` / `production`; `unknown` until it resolves, and those signals are buffered). `Telemetry.storeEnvironment` shows the current value.
 
 Direct-download (Developer ID) builds pass `Telemetry.start(appID: "...", distribution: .direct)` and report `direct`; the default is `.appStore`. Test mode is unchanged.
 

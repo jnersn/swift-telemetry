@@ -127,7 +127,7 @@ final class TelemetryTests: XCTestCase {
 
     func testReceiptClassification() {
         let ios = "file:///var/mobile/Containers/Data/Application/X/StoreKit/"
-        let mac = "file:///Applications/Taltio.app/Contents/_MASReceipt/"
+        let mac = "file:///Applications/Example.app/Contents/_MASReceipt/"
         func kind(_ url: String?, exists: Bool, mac isMac: Bool) -> TelemetryReceiptKind {
             TelemetryReceiptKind.classify(url.flatMap(URL.init(string:)), receiptExists: exists, isMacOS: isMac)
         }
@@ -229,7 +229,7 @@ final class TelemetryTests: XCTestCase {
 
     // MARK: Store environment
 
-    private let envKey = TelemetryCore.storeEnvironmentKey
+    private let envKey = TelemetryCore.defaultStoreEnvironmentKey
 
     private func storeEnv(_ e: TelemetryEnvironment, distribution: TelemetryDistribution = .appStore,
                           force: Bool = false) async -> (TelemetryCore, FakeBackend) {
@@ -344,7 +344,14 @@ final class TelemetryTests: XCTestCase {
         core.track(TestEvent(name: "purchaseCompleted", properties: ["plan": .label("yearly")]))
         XCTAssertEqual(backend.started, ["app"])
         XCTAssertEqual(backend.sent.map(\.name), ["purchaseCompleted"])
-        XCTAssertEqual(backend.sent.first?.parameters, ["plan": "yearly", "Nordlate.storeEnvironment": "production"])
+        XCTAssertEqual(backend.sent.first?.parameters, ["plan": "yearly", "SwiftTelemetry.storeEnvironment": "production"])
+    }
+
+    func testCustomStoreEnvironmentKey() {
+        let (core, backend) = makeCore()
+        core.start(appID: "app", isUITest: false, storeEnvironmentKey: "MyApp.storeEnvironment")
+        core.track(TestEvent(name: "purchaseCompleted"))
+        XCTAssertEqual(backend.sent.first?.parameters, ["MyApp.storeEnvironment": "production"])
     }
 
     // MARK: Toggle

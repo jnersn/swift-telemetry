@@ -16,7 +16,7 @@ public enum TelemetryRunContext: String, Sendable, Equatable {
     case testsOrPreview
 }
 
-/// Where a build or a purchase comes from. Sent as `Nordlate.storeEnvironment` on every signal.
+/// Where a build or a purchase comes from. Sent as `SwiftTelemetry.storeEnvironment` (or the configured `storeEnvironmentKey`) on every signal.
 /// Apps can use `rawValue` of ``Telemetry/transactionEnvironment(of:)`` as a `.label` on purchase events.
 public enum TelemetryStoreEnvironment: String, Sendable, Equatable {
     /// Real App Store install.
