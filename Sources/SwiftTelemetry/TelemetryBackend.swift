@@ -70,7 +70,7 @@ struct UsageHistoryRedactor: SignalEnricher {
         "TelemetryDeck.Retention.distinctDaysUsed",
         "TelemetryDeck.Retention.distinctDaysUsedLastMonth",
         "TelemetryDeck.Retention.totalSessionsCount",
-        "TelemetryDeck.Retention.previousSessionSeconds",
+        "TelemetryDeck.Retention.previousSessionSeconds"
     ]
 
     func enrich(signalType: String, for clientUser: String?, floatValue: Double?) -> [String: String] {

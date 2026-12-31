@@ -14,7 +14,7 @@ public enum TelemetryValue: Sendable, Equatable {
     case range(String)
 
     /// Shortcut for `.range(Telemetry.bucket(value, edges: edges))`.
-    public static func bucket(_ value: Int, edges: [Int]) -> TelemetryValue {
+    public static func bucket(_ value: Int, edges: [Int]) -> Self {
         .range(Telemetry.bucket(value, edges: edges))
     }
 }
@@ -46,7 +46,7 @@ enum TelemetryEventSanitizer {
             "type", "clientUser", "appID", "sessionID", "floatValue",
             "newSessionBegan", "platform", "systemVersion", "majorSystemVersion", "majorMinorSystemVersion", "appVersion", "buildNumber",
             "isSimulator", "isDebug", "isTestFlight", "isAppStore", "modelName", "architecture", "operatingSystem", "targetEnvironment",
-            "locale", "region", "appLanguage", "preferredLanguage", "telemetryClientVersion",
+            "locale", "region", "appLanguage", "preferredLanguage", "telemetryClientVersion"
         ].map { $0.lowercased() }
     )
 
@@ -60,9 +60,9 @@ enum TelemetryEventSanitizer {
     static func sanitize(name: String, properties: [String: TelemetryValue]) -> (name: String, parameters: [String: String])? {
         guard isValidIdentifier(name), !reserved.contains(name.lowercased()) else { return nil }
         var parameters: [String: String] = [:]
-        for key in properties.keys.sorted() where parameters.count < maxProperties {
+        for (key, property) in properties.sorted(by: { $0.key < $1.key }) where parameters.count < maxProperties {
             guard isValidIdentifier(key), !reserved.contains(key.lowercased()),
-                  let value = string(for: properties[key]!) else { continue }
+                  let value = string(for: property) else { continue }
             parameters[key] = value
         }
         return (name, parameters)

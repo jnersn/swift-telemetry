@@ -57,13 +57,13 @@ enum TelemetryReceiptKind: Sendable, Equatable {
 
     /// iOS TestFlight uses `sandboxReceipt`. On macOS the URL is `Contents/_MASReceipt/receipt`
     /// for App Store and TestFlight alike, and Developer ID builds have no file there.
-    static func classify(_ url: URL?, receiptExists: Bool, isMacOS: Bool) -> TelemetryReceiptKind {
+    static func classify(_ url: URL?, receiptExists: Bool, isMacOS: Bool) -> Self {
         guard let url else { return .production }
         if url.lastPathComponent == "sandboxReceipt" { return .testFlight }
         return isMacOS && receiptExists ? .needsStoreCheck : .production
     }
 
-    static var current: TelemetryReceiptKind {
+    static var current: Self {
         let url = Bundle.main.appStoreReceiptURL
         #if os(macOS)
         let isMac = true
@@ -84,7 +84,7 @@ struct TelemetryEnvironment: Sendable {
     var isPreview: Bool
     var receipt: TelemetryReceiptKind = .production
     /// Resolves `receipt == .needsStoreCheck`: `true` sandbox (TestFlight), `false` not, `nil` unknown.
-    var sandboxCheck: @Sendable () async -> Bool? = TelemetryEnvironment.appTransactionIsSandbox
+    var sandboxCheck: @Sendable () async -> Bool? = Self.appTransactionIsSandbox
     /// Reads `AppTransaction.shared.environment`; `nil` when unavailable. Never awaited by `start`.
     var appTransactionEnvironment: @Sendable () async -> TelemetryStoreEnvironment? = { nil }
     /// The `-TelemetryTestMode` launch argument is present.
@@ -137,7 +137,7 @@ struct TelemetryEnvironment: Sendable {
         }
     }
 
-    static var current: TelemetryEnvironment {
+    static var current: Self {
         let info = ProcessInfo.processInfo
         let env = info.environment
         #if DEBUG
@@ -145,7 +145,7 @@ struct TelemetryEnvironment: Sendable {
         #else
         let debug = false
         #endif
-        return TelemetryEnvironment(
+        return Self(
             isDebugBuild: debug,
             isRunningTests: env["XCTestConfigurationFilePath"] != nil
                 || env["XCTestBundlePath"] != nil

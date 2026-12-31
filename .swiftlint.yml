@@ -1,0 +1,3 @@
+# The shared rules are in .swiftlint-base.yml, which is the same in several projects and not edited here.
+# The test folder has its own .swiftlint.yml with exceptions for test code.
+parent_config: .swiftlint-base.yml

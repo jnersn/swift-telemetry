@@ -1,0 +1,48 @@
+# Shared SwiftLint baseline: the same file in every repository. Do not edit this copy.
+# Paths and rules of this repository go in .swiftlint.yml, which names this file as its parent_config.
+excluded:
+  - "**/.build"
+
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - first_where
+  - force_unwrapping
+  - joined_default_parameter
+  - prefer_self_in_static_references
+  - redundant_nil_coalescing
+  - sorted_imports
+
+disabled_rules:
+  - identifier_name
+  - line_length
+  - todo
+  - trailing_whitespace
+
+# A warning by default, which does not fail a build. force_cast and force_try are errors by default.
+force_unwrapping: error
+
+custom_rules:
+  no_literal_defaults_key:
+    name: "Literal defaults key"
+    # The key is only looked at, so that just the attribute is matched and has to be code. A default value comes before the
+    # key: text without a comma outside strings, parentheses and brackets.
+    regex: '@(?:SwiftUI\.)?(?:AppStorage|SceneStorage)\((?=\s*(?:wrappedValue:(?:[^,()\[\]"]|"(?:[^"\\\n]|\\.)*"|\((?:[^()"]|"(?:[^"\\\n]|\\.)*"|\([^()]*\))*\)|\[[^\[\]]*\])*,\s*)?#*")'
+    excluded_match_kinds:
+      - comment
+      - comment.mark
+      - comment.url
+      - doccomment
+      - doccomment.field
+      - string
+    message: "Name the key: a static let on the type that owns it, or in a shared list of keys when several types use it."
+    severity: error
+  suppression_format:
+    name: "Suppression format"
+    # The second part finds every wrong form. One that names all or this rule can hide reports, so the first part also reports it
+    # at the end of the line before. Then the first or the last of several in a row is always reported.
+    regex: '\n(?=[^\n]*swiftlint:[^\w\n]*disable\b(?!:previous)(?:(?! - )[^\n])*\b(?:all|custom_rules|suppression_format)\b)|swiftlint:[^\w\n]*disable\b(?!:(?:next|this|previous)(?: (?!(?:all|custom_rules|suppression_format)\b)\w+)+ - [^\n]*\w)'
+    message: "Cover one line, name the rules and give a reason: // swiftlint:disable:next rule_name - reason (or :this, :previous). It is on this line or the next."
+    severity: error
+
+reporter: xcode
