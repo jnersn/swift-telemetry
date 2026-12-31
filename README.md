@@ -97,4 +97,6 @@ swift build && swift test
 xcodebuild -scheme SwiftTelemetry -destination 'generic/platform=iOS' build
 ```
 
+Lint with `swiftlint` in the repository root (not with `--config`, which ignores the config in `Tests`). An error fails the Lint workflow. `.swiftlint-base.yml` and `Tests/.swiftlint.yml` are shared copies and are not edited here.
+
 MIT licensed.

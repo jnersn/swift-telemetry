@@ -1,7 +1,7 @@
 import CryptoKit
+@testable import SwiftTelemetry
 import TelemetryDeck
 import XCTest
-@testable import SwiftTelemetry
 
 /// Intercepts the SDK's HTTP traffic so we can inspect what would be sent.
 final class CapturingURLProtocol: URLProtocol, @unchecked Sendable {
@@ -9,8 +9,8 @@ final class CapturingURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var bodies: [Data] = []
     nonisolated(unsafe) static var onBody: (() -> Void)?
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         var data = request.httpBody
         if data == nil, let stream = request.httpBodyStream {

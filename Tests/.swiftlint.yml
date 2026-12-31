@@ -1,0 +1,15 @@
+# Shared SwiftLint exceptions for test code: the same file in every test folder. Do not edit this copy.
+# They apply on top of the repository's root config. SwiftLint ignores this file when it is run with --config.
+disabled_rules:
+  # A failed cast, try or unwrap in a test is a failed test.
+  - force_cast
+  - force_try
+  - force_unwrapping
+  # A test suite is long by nature.
+  - function_body_length
+  - large_tuple
+  - type_body_length
+
+file_length:
+  warning: 1000
+  error: 2000

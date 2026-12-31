@@ -1,6 +1,6 @@
 import CryptoKit
-import XCTest
 @testable import SwiftTelemetry
+import XCTest
 
 final class FakeBackend: TelemetryBackend, @unchecked Sendable {
     private let lock = NSLock()
@@ -41,7 +41,7 @@ final class TelemetryTests: XCTestCase {
         for env in [
             TelemetryEnvironment(isDebugBuild: true, isRunningTests: false, isPreview: false),
             TelemetryEnvironment(isDebugBuild: false, isRunningTests: true, isPreview: false),
-            TelemetryEnvironment(isDebugBuild: false, isRunningTests: false, isPreview: true),
+            TelemetryEnvironment(isDebugBuild: false, isRunningTests: false, isPreview: true)
         ] {
             let (core, backend) = makeCore(env)
             core.start(appID: "app", isUITest: false)
@@ -107,7 +107,7 @@ final class TelemetryTests: XCTestCase {
         for backend in [
             started(env(tests: true, flag: true), force: true),
             started(env(preview: true, flag: true), force: true),
-            started(env(flag: true), force: true, uiTest: true),
+            started(env(flag: true), force: true, uiTest: true)
         ] {
             XCTAssertTrue(backend.started.isEmpty)
             XCTAssertTrue(backend.sent.isEmpty)
@@ -442,7 +442,7 @@ final class TelemetryTests: XCTestCase {
                 "empty": .label(""),
                 "Bad Key": .label("x"),
                 "Capital": .label("x"),
-                "snake_case": .label("x"),
+                "snake_case": .label("x")
             ])
         XCTAssertEqual(clean?.name, "exportUsed")
         XCTAssertEqual(clean?.parameters, ["format": "pdf", "isPro": "true", "count": "11–50"])
